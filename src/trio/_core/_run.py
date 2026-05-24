@@ -41,6 +41,7 @@ from ._exceptions import (
     CancelReasonLiteral,
     RunFinishedError,
     TrioInternalError,
+    TrioRuntimeError,
 )
 from ._instrumentation import Instruments
 from ._ki import KIManager, enable_ki_protection
@@ -2035,6 +2036,16 @@ class Runner:  # type: ignore[explicit-any]
                 outcome = Error(new_exc)
 
         task._activate_cancel_status(None)
+        # Detect mis-nesting that can be caused by AsyncExitStack or manual CM misuse:
+        # if this task has already been removed from the runner's task set, then
+        # our internal invariants have been violated. Raise a clear error here
+        # instead of letting a KeyError bubble up and get wrapped in TrioInternalError.
+        if task not in self.tasks:
+            from ._exceptions import TrioRuntimeError
+            raise TrioRuntimeError(
+                "Cancel scope stack corrupted: cancel scope surrounding "
+                f"{task!r} was closed before the task exited\n{MISNESTING_ADVICE}",
+            )
         self.tasks.remove(task)
         if task is self.init_task:
             # If the init task crashed, then something is very wrong and we
@@ -2925,7 +2936,7 @@ def unrolled_run(
             ),
             stacklevel=1,
         )
-    except TrioInternalError:
+    except (TrioInternalError, TrioRuntimeError):
         raise
     except BaseException as exc:
         raise TrioInternalError("internal error in Trio - please file a bug!") from exc

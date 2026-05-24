@@ -1,0 +1,1 @@
+Trio now detects mis-nested nurseries (e.g. via AsyncExitStack) and raises a clear RuntimeError instead of a TrioInternalError.
