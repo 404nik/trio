@@ -43,6 +43,17 @@ class RunFinishedError(RuntimeError):
     """
 
 
+class TrioRuntimeError(RuntimeError):
+    """Raised when Trio detects misuse of its high-level runtime constructs.
+
+    This is used for actionable runtime errors originating from user code that
+    violate Trio's invariants (for example, mis-nesting nurseries or cancel
+    scopes, often via AsyncExitStack).
+
+    Unlike :class:`TrioInternalError`, this indicates a bug in user code, not in Trio.
+    """
+
+
 class WouldBlock(Exception):
     """Raised by ``X_nowait`` functions if ``X`` would block."""
 

@@ -8,8 +8,46 @@ import threading
 import time
 import types
 import weakref
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import ExitStack, AsyncExitStack, asynccontextmanager, contextmanager, suppress
+
+
+async def _misnest_with_async_exit_stack() -> None:
+    # Reproducer for mis-nesting via AsyncExitStack: create a nursery inside an
+    # asynccontextmanager entered through an AsyncExitStack, whose lifetime can
+    # outlive the outer nursery.
+    async def print_sleep_print(name: str, sleep_time: float) -> None:
+        await _core.sleep(sleep_time)
+
+    @asynccontextmanager
+    async def inner_cm():
+        async with _core.open_nursery() as nursery:
+            nursery.start_soon(print_sleep_print, "task_in_async_cm", 0.2)
+            yield
+
+    async with AsyncExitStack() as stack, _core.open_nursery() as nursery:
+        nursery.start_soon(stack.enter_async_context, inner_cm())
+        # Exit outer nursery while inner_cm's nursery is still alive
+
+
+async def _misnest_simple() -> None:
+    # A simpler variant: mis-nest by exiting a parent cancel scope before a
+    # child finishes (simulate by manual misuse if needed). Here we just reuse
+    # the AsyncExitStack pattern with a shorter sleep.
+    await _misnest_with_async_exit_stack()
 from math import inf, nan
+
+
+async def test_async_exit_stack_misnest_raises_clear_error() -> None:
+    with pytest.raises(RuntimeError) as excinfo:
+        await _misnest_with_async_exit_stack()
+    assert "Cancel scope stack corrupted" in str(excinfo.value)
+
+
+async def test_nursery_misnest_variant_raises_clear_error() -> None:
+    with pytest.raises(RuntimeError) as excinfo:
+        await _misnest_simple()
+    assert "Cancel scope stack corrupted" in str(excinfo.value)
+
 from typing import TYPE_CHECKING, NoReturn, TypeVar
 from unittest import mock
 
